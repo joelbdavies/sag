@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"time"
 )
 
@@ -47,18 +48,14 @@ type listVoicesResponse struct {
 	Next   *string `json:"next_page_token,omitempty"`
 }
 
-// ListVoices fetches voices; search filters by name substring when provided.
+// ListVoices fetches available voices. If search is non-empty, results are
+// filtered client-side by name substring (v1/voices does not support server-side filtering).
 func (c *Client) ListVoices(ctx context.Context, search string) ([]Voice, error) {
 	u, err := url.Parse(c.baseURL)
 	if err != nil {
 		return nil, err
 	}
 	u.Path = path.Join(u.Path, "/v1/voices")
-	if search != "" {
-		q := u.Query()
-		q.Set("search", search)
-		u.RawQuery = q.Encode()
-	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -83,7 +80,19 @@ func (c *Client) ListVoices(ctx context.Context, search string) ([]Voice, error)
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return nil, err
 	}
-	return body.Voices, nil
+
+	// Client-side filtering since v1/voices doesn't support search parameter
+	if search == "" {
+		return body.Voices, nil
+	}
+	searchLower := strings.ToLower(search)
+	filtered := make([]Voice, 0, len(body.Voices))
+	for _, v := range body.Voices {
+		if strings.Contains(strings.ToLower(v.Name), searchLower) {
+			filtered = append(filtered, v)
+		}
+	}
+	return filtered, nil
 }
 
 // TTSRequest configures a text-to-speech request payload.
